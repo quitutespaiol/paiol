@@ -54,6 +54,10 @@ build.js              single-file builder
 
 Code identifiers are English; every label the user sees is Portuguese.
 
+## Integração futura com WhatsApp e Claude
+
+A fronteira de sugestões de pedido está em [`src/order-import.js`](./src/order-import.js). Ela resolve clientes, produtos e pedidos abertos sem alterar dados. O fluxo planejado, os cuidados com credenciais e o trabalho pendente estão em [`docs/INTEGRACAO-WHATSAPP-CLAUDE.md`](./docs/INTEGRACAO-WHATSAPP-CLAUDE.md). A integração não está ativa.
+
 ## Finance ERP
 
 The Financeiro module centralizes the financial dashboard, accounts receivable and
