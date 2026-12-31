@@ -841,7 +841,8 @@ describe('paiol UI smoke', () => {
     await page.reload({ waitUntil: 'networkidle' });
 
     await page.waitForSelector('.pa-bottomnav');
-    assert.match(await page.textContent('.pa-card'), /Agenda financeira/); // lands on Início agenda/dashboard
+    assert.match(await page.locator('.pa-card').nth(0).textContent(), /Ações rápidas/);
+    assert.match(await page.locator('.pa-card').nth(1).textContent(), /Agenda financeira/);
 
     await page.click('[data-testid="home-encomenda"]');                   // quick action → Operação/Encomendas
     await page.waitForSelector('.pa-navbtn[data-section="pedidos"].active');
