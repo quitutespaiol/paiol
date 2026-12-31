@@ -788,14 +788,26 @@ function receitasPanel(ctx) {
 // Clean, scannable row — the whole row opens the edit sheet.
 function receitaRow(ctx, recipe) {
   const { store } = ctx;
-  const n = recipe.components.length;
+  const ingredients = (recipe.components || []).filter((component) => component.ref?.kind === 'ingredient').length;
+  const subRecipes = (recipe.components || []).filter((component) => component.ref?.kind === 'recipe').length;
+  const composition = [
+    ingredients && `${ingredients} ${ingredients === 1 ? 'insumo' : 'insumos'}`,
+    subRecipes && `${subRecipes} ${subRecipes === 1 ? 'sub-receita' : 'sub-receitas'}`,
+  ].filter(Boolean).join(' · ') || 'Nenhum insumo cadastrado';
+  const times = [
+    `${Number(recipe.activeMinutes) || 0} min de trabalho ativo`,
+    `${Number(recipe.ovenMinutes) || 0} min de forno`,
+    recipe.productionMinutes != null && `${recipe.productionMinutes} min no total`,
+  ].filter(Boolean).join(' · ');
   const semPreco = unpricedInRecipe(store, recipe.id).length > 0;
   const linked = linkedProductForRecipe(store, recipe.id);
   return el('li', { class: 'pa-row-item', 'data-search': `${recipe.name} ${(recipe.tags || []).join(' ')}`, onclick: () => ctx.actions.openModal({ kind: 'receita-edit', id: recipe.id }) }, [
     el('div', { class: 'pa-grow' }, [
       el('div', {}, el('strong', { text: recipe.name })),
-      el('span', { class: 'pa-muted', text: `${recipe.yieldNominal} ${recipe.yieldUnit} · ${recipe.productionMinutes ?? ((Number(recipe.activeMinutes) || 0) + (Number(recipe.ovenMinutes) || 0))}min de produção · ${n} ${n === 1 ? 'item' : 'itens'}` }),
-      linked && el('span', { class: 'pa-muted', text: `Produto: ${linked.name} · venda ${brl(linked.salePrice || 0)}` }),
+      el('div', { class: 'pa-muted', text: `Rendimento: ${recipe.yieldNominal} ${recipe.yieldUnit} por receita` }),
+      el('div', { class: 'pa-muted', text: `Tempo: ${times}` }),
+      el('div', { class: 'pa-muted', text: `Composição: ${composition}` }),
+      linked && el('div', { class: 'pa-muted', text: `Produto vinculado: ${linked.name} · ${Number(linked.salePrice) > 0 ? `venda ${brl(linked.salePrice)}` : 'preço de venda não informado'}` }),
       semPreco && el('span', { class: 'pa-badge pa-bad', text: 'sem preço' }),
       tagChips(recipe.tags),
     ].filter(Boolean)),
