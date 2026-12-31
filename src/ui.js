@@ -623,11 +623,23 @@ function inicioPanel(ctx) {
     });
     ctx.actions.setTab('fin-pagar');
   };
-  const notifications = store.state.notifications.filter((item) => item.date === today && !item.done).sort((a, b) => norm(a.title).localeCompare(norm(b.title)));
+  const noticePeriod = ctx.view.homeNoticePeriod || 'hoje';
+  const [noticeStart, noticeEnd] = noticePeriod === 'personalizado'
+    ? [ctx.view.homeNoticeStart || today, ctx.view.homeNoticeEnd || today]
+    : presetRange(noticePeriod);
+  const validNoticeRange = noticeStart <= noticeEnd;
+  const notifications = store.state.notifications
+    .filter((item) => !item.done && validNoticeRange && inDateRange(item.date, noticeStart, noticeEnd))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || norm(a.title).localeCompare(norm(b.title)));
   const birthdays = birthdaysToday(store, today);
   const lowStock = inventorySummary(store).filter((row) => row.low && !row.ingredient.inactive && !row.ingredient.shoppingHidden);
-  const manualShopping = store.state.shoppingItems.filter((item) => !item.done);
-  const hasDailyNotices = notifications.length || birthdays.length || lowStock.length || manualShopping.length;
+  const manualShopping = store.state.shoppingItems.filter((item) => !item.done).sort((a, b) => norm(a.name).localeCompare(norm(b.name)));
+  const shoppingCount = lowStock.length + manualShopping.length;
+  const noticePreset = (key, label) => el('button', {
+    class: `pa-chip${noticePeriod === key ? ' pa-chip-on' : ''}`,
+    type: 'button', 'data-testid': `home-notice-${key}`,
+    onclick: () => ctx.actions.setHomeNoticeView({ homeNoticePeriod: key }),
+  }, label);
 
   return el('section', {}, [
     el('section', { class: 'pa-card' }, [
@@ -658,23 +670,32 @@ function inicioPanel(ctx) {
     ]),
     el('section', { class: 'pa-card', 'data-testid': 'home-notifications' }, [
       el('div', { class: 'pa-cardhead' }, [
-        el('div', { class: 'pa-grow' }, [el('span', { class: 'pa-eyebrow', text: 'Agenda do dia' }), el('h2', { text: 'Notificações' })]),
+        el('div', { class: 'pa-grow' }, [el('span', { class: 'pa-eyebrow', text: 'Agenda e lembretes' }), el('h2', { text: 'Notificações' })]),
         el('button', { class: 'pa-btn pa-sm', onclick: () => ctx.actions.setTab('ajustes') }, 'Consultar histórico'),
       ]),
-      !hasDailyNotices && el('p', { class: 'pa-empty', text: 'Nenhuma notificação para hoje.' }),
+      el('div', { class: 'pa-chiprow' }, [noticePreset('hoje', 'Hoje'), noticePreset('semana', 'Esta semana'), noticePreset('personalizado', 'Escolher datas')]),
+      noticePeriod === 'personalizado' && periodFields(noticeStart, noticeEnd,
+        ({ start, end }) => ctx.actions.setHomeNoticeView({ homeNoticeStart: start, homeNoticeEnd: end }), 'home-notice'),
+      !validNoticeRange && el('p', { class: 'pa-status pa-bad', text: 'A data final precisa ser igual ou posterior à data inicial.' }),
+      !notifications.length && el('p', { class: 'pa-empty', text: noticePeriod === 'hoje' ? 'Nenhuma notificação para hoje.' : 'Nenhuma notificação no período selecionado.' }),
       ...notifications.map((item) => el('div', { class: 'pa-list-item', 'data-testid': 'home-notification' }, [
-        el('div', { class: 'pa-grow' }, [el('strong', { text: item.title }), item.notes && el('span', { class: 'pa-muted', text: item.notes })].filter(Boolean)),
+        el('div', { class: 'pa-grow' }, [el('strong', { text: item.title }), el('span', { class: 'pa-muted', text: fmtDate(`${item.date}T12:00:00`) }), item.notes && el('span', { class: 'pa-muted', text: item.notes })].filter(Boolean)),
         el('button', { class: 'pa-btn pa-primary pa-sm', 'data-testid': 'notification-done', onclick: () => ctx.actions.mutate((s) => s.upsertNotification({ ...item, done: true, doneAt: nowIso() })) }, 'Feito'),
       ])),
+      birthdays.length > 0 && el('p', { class: 'pa-hint', text: 'Aniversários de hoje' }),
       ...birthdays.map((person) => el('div', { class: 'pa-list-item' }, [el('span', { class: 'pa-grow', text: `🎂 Aniversário: ${person.name}` }), el('span', { class: 'pa-badge', text: person.type })])),
-      lowStock.length > 0 && el('div', { class: 'pa-callout' }, [
-        el('strong', { text: 'Lista de compras · estoque baixo ou negativo' }),
-        el('ul', { class: 'pa-list pa-tight' }, lowStock.map((row) => el('li', { class: 'pa-list-item' }, [el('span', { class: 'pa-grow', text: row.ingredient.name }), el('strong', { class: 'pa-bad', text: `${fmtNum(row.current)} ${row.ingredient.stockUnit}` })]))),
-      ]),
-      manualShopping.length > 0 && el('div', { class: 'pa-callout' }, [
-        el('strong', { text: 'Itens incluídos na lista de compras' }),
-        el('ul', { class: 'pa-list pa-tight' }, manualShopping.map((item) => el('li', { class: 'pa-list-item' }, [el('span', { class: 'pa-grow', text: item.name }), el('strong', { text: [fmtNum(item.qty), item.unit].filter(Boolean).join(' ') })]))),
-      ]),
+      el('details', { class: 'pa-help-det pa-home-shopping', 'data-testid': 'home-shopping' }, [
+        el('summary', { text: `Lista de compras (${shoppingCount})` }),
+        lowStock.length > 0 && el('div', { class: 'pa-callout' }, [
+          el('strong', { text: 'Estoque baixo ou negativo' }),
+          el('ul', { class: 'pa-list pa-tight' }, lowStock.map((row) => el('li', { class: 'pa-list-item' }, [el('span', { class: 'pa-grow', text: row.ingredient.name }), el('strong', { class: 'pa-bad', text: `${fmtNum(row.current)} ${row.ingredient.stockUnit}` })]))),
+        ]),
+        manualShopping.length > 0 && el('div', { class: 'pa-callout' }, [
+          el('strong', { text: 'Itens incluídos manualmente' }),
+          el('ul', { class: 'pa-list pa-tight' }, manualShopping.map((item) => el('li', { class: 'pa-list-item' }, [el('span', { class: 'pa-grow', text: item.name }), el('strong', { text: [fmtNum(item.qty), item.unit].filter(Boolean).join(' ') })]))),
+        ]),
+        shoppingCount === 0 && el('p', { class: 'pa-empty', text: 'Nenhum item aguardando compra.' }),
+      ].filter(Boolean)),
     ].filter(Boolean)),
     workClockCard(ctx),
     el('section', { class: 'pa-card' }, [
@@ -5608,7 +5629,7 @@ function notificationSettingsCard(ctx) {
       el('div', { class: 'pa-grow' }, [el('span', { class: 'pa-eyebrow', text: 'Agenda e lembretes' }), el('h2', { text: 'Notificações' })]),
       el('button', { class: 'pa-btn pa-primary pa-sm', 'data-testid': 'notification-new', onclick: () => ctx.actions.openModal({ kind: 'notification-add' }) }, '+ Notificação'),
     ]),
-    el('p', { class: 'pa-hint', text: 'A notificação aparece no Início somente na data marcada e sai de lá quando você indicar que foi feita. O histórico completo permanece aqui.' }),
+    el('p', { class: 'pa-hint', text: 'A notificação aparece no Início na data marcada. Use os filtros para ver lembretes futuros; ao marcar como feito, ela sai da agenda. O histórico completo permanece aqui.' }),
     ...(notices.length ? notices.map((notice) => el('div', { class: `pa-detail-card${notice.done ? ' pa-reversed' : ''}`, 'data-testid': 'notification-history-item' }, [
       el('div', { class: 'pa-row' }, [
         el('div', { class: 'pa-grow' }, [el('strong', { text: notice.title || 'Lembrete' }), el('span', { class: 'pa-muted', text: `${fmtDate(`${notice.date}T12:00:00`)}${notice.notes ? ` · ${notice.notes}` : ''}` })]),

@@ -1331,6 +1331,10 @@ describe('paiol UI smoke', () => {
       const date = new Date();
       return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     });
+    const future = await page.evaluate(() => {
+      const date = new Date(); date.setDate(date.getDate() + 8);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    });
 
     await goto(page, 'Insumos');
     await page.click('[data-testid="ins-new"]');
@@ -1355,6 +1359,11 @@ describe('paiol UI smoke', () => {
     await page.fill('[data-testid="notification-title"]', 'Separar embalagens');
     await page.click('[data-testid="notification-save"]');
     await page.waitForSelector('.pa-backdrop', { state: 'detached' });
+    await page.click('[data-testid="notification-new"]');
+    await page.fill('[data-testid="notification-date"]', future);
+    await page.fill('[data-testid="notification-title"]', 'Confirmar pedido futuro');
+    await page.click('[data-testid="notification-save"]');
+    await page.waitForSelector('.pa-backdrop', { state: 'detached' });
     await page.fill('[data-testid="shopping-name"]', 'Papel manteiga');
     await page.click('[data-testid="shopping-add"]');
 
@@ -1366,11 +1375,25 @@ describe('paiol UI smoke', () => {
     assert.match(text, /Ana Produção/);
     assert.match(text, /Farinha para estoque/);
     assert.match(text, /Papel manteiga/);
+    assert.equal(await agenda.locator('[data-testid="home-notification"]').count(), 1);
+    const shopping = agenda.locator('[data-testid="home-shopping"]');
+    assert.equal(await shopping.getAttribute('open'), null);
+    assert.equal(await shopping.getByText('Farinha para estoque').isVisible(), false);
+    await shopping.locator('summary').click();
+    assert.equal(await shopping.getByText('Farinha para estoque').isVisible(), true);
+    assert.equal(await shopping.getByText('Papel manteiga').isVisible(), true);
+    await page.click('[data-testid="home-notice-semana"]');
+    assert.equal(await agenda.locator('[data-testid="home-notification"]').count(), 1);
+    await page.click('[data-testid="home-notice-personalizado"]');
+    await page.fill('[data-testid="home-notice-start"]', future);
+    await page.fill('[data-testid="home-notice-end"]', future);
+    assert.match(await agenda.locator('[data-testid="home-notification"]').textContent(), /Confirmar pedido futuro/);
+    await page.click('[data-testid="home-notice-hoje"]');
     await page.click('[data-testid="notification-done"]');
     await page.waitForSelector('[data-testid="home-notification"]', { state: 'detached' });
 
     await goto(page, 'Ajustes');
-    const history = page.locator('[data-testid="notification-history-item"]');
+    const history = page.locator('[data-testid="notification-history-item"]').filter({ hasText: 'Separar embalagens' });
     assert.match(await history.textContent(), /Separar embalagens/);
     assert.match(await history.textContent(), /Feito/);
     await page.close();
