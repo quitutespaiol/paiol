@@ -4,7 +4,7 @@
 
 // Public App key for the App-folder Dropbox application owned by Quitutes do Paiol.
 export const DROPBOX_APP_KEY = 'tokrzn0n86oc1f7';
-export const APP_VERSION = '0.3.50';
+export const APP_VERSION = '0.3.51';
 export const APP_URL = 'https://quitutespaiol.github.io/paiol/';
 
 // Where Dropbox stores everything (relative to this app's own Dropbox folder).

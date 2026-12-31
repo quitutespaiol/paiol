@@ -630,6 +630,14 @@ function inicioPanel(ctx) {
   const hasDailyNotices = notifications.length || birthdays.length || lowStock.length || manualShopping.length;
 
   return el('section', {}, [
+    el('section', { class: 'pa-card' }, [
+      el('h3', { class: 'pa-h3', text: 'Ações rápidas' }),
+      el('div', { class: 'pa-row pa-form' }, [
+        el('button', { class: 'pa-btn pa-primary', 'data-testid': 'home-encomenda', onclick: () => ctx.actions.setTab('encomendas') }, 'Nova encomenda'),
+        el('button', { class: 'pa-btn', 'data-testid': 'home-comanda', onclick: () => ctx.actions.setTab('comanda') }, 'Comanda do dia'),
+      ]),
+      vazio && el('p', { class: 'pa-hint', text: 'Comece cadastrando seus insumos e receitas em Cadastro.' }),
+    ]),
     el('section', { class: 'pa-card pa-home-agenda' }, [
       el('div', { class: 'pa-cardhead' }, [
         el('div', { class: 'pa-grow' }, [
@@ -685,14 +693,6 @@ function inicioPanel(ctx) {
     semPreco > 0 && el('section', { class: 'pa-card' }, [
       el('p', { class: 'pa-status pa-bad' }, [el('strong', { text: `⚠ ${semPreco} insumo(s) sem preço` }), ' — produtos que os usam ficam sem preço.']),
       el('button', { class: 'pa-btn pa-sm', onclick: () => ctx.actions.setTab('insumos') }, 'Ir para Insumos'),
-    ]),
-    el('section', { class: 'pa-card' }, [
-      el('h3', { class: 'pa-h3', text: 'Ações rápidas' }),
-      el('div', { class: 'pa-row pa-form' }, [
-        el('button', { class: 'pa-btn pa-primary', 'data-testid': 'home-encomenda', onclick: () => ctx.actions.setTab('encomendas') }, 'Nova encomenda'),
-        el('button', { class: 'pa-btn', 'data-testid': 'home-comanda', onclick: () => ctx.actions.setTab('comanda') }, 'Comanda do dia'),
-      ]),
-      vazio && el('p', { class: 'pa-hint', text: 'Comece cadastrando seus insumos e receitas em Cadastro.' }),
     ]),
     !ctx.view.install?.installed && el('section', { class: 'pa-card', 'data-testid': 'home-install' }, [
       el('div', { class: 'pa-cardhead' }, [el('h2', { class: 'pa-grow', text: 'Paiol na sua tela inicial' })]),
