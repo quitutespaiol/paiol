@@ -883,7 +883,7 @@ function receitaSheet(ctx, recipe) {
   const oven = el('input', { class: 'pa-input pa-narrow', 'data-testid': 'rec-oven', type: 'text', inputmode: 'numeric', placeholder: 'min forno', value: recipe ? String(recipe.ovenMinutes) : '' });
   const notes = el('textarea', { class: 'pa-input pa-textarea', 'data-testid': 'rec-notes', rows: '3', placeholder: 'Observação / modo de preparo (opcional)' });
   notes.value = recipe ? (recipe.notes || '') : '';
-  const weight = el('input', { class: 'pa-input pa-narrow', 'data-testid': 'rec-weight', type: 'text', inputmode: 'decimal', placeholder: 'peso do lote', value: recipe && recipe.weightTotal != null ? String(recipe.weightTotal).replace('.', ',') : '' });
+  const weight = el('input', { class: 'pa-input pa-narrow', 'data-testid': 'rec-weight', type: 'text', inputmode: 'decimal', placeholder: 'peso da receita', value: recipe && recipe.weightTotal != null ? String(recipe.weightTotal).replace('.', ',') : '' });
   const weightUnit = el('select', { class: 'pa-input', 'data-testid': 'rec-wunit' },
     ['g', 'kg'].map((u) => el('option', { value: u, text: u, ...(recipe && u === recipe.weightUnit ? { selected: 'selected' } : {}) })));
   const tags = tagsInput(recipe && recipe.tags, 'rec-tags');
@@ -1028,11 +1028,12 @@ function receitaSheet(ctx, recipe) {
   const rows = [
     field('Nome', name),
     el('div', { class: 'pa-row pa-form' }, [el('span', { class: 'pa-lab', text: 'Rende' }), yieldQty, yieldUnit]),
-    el('div', { class: 'pa-row pa-form' }, [el('span', { class: 'pa-lab', text: 'Tempo total de produção (min)' }), production]),
-    el('div', { class: 'pa-row pa-form' }, [el('span', { class: 'pa-lab', text: 'Minutos ativos' }), active, el('span', { class: 'pa-lab', text: 'Minutos de forno' }), oven]),
-    el('p', { class: 'pa-hint', text: 'Tempo total: do início da receita até ficar pronta, incluindo preparo e embalagem deste lote; distribui os custos fixos. Minutos ativos: tempo em que alguém trabalha diretamente nela, inclusive para embalar. Minutos de forno: apenas o uso do forno, para calcular o gás. Essas etapas podem se sobrepor; não some automaticamente ativos + forno para preencher o total. A mão de obra é indicador e não duplica salários dos custos fixos.' }),
-    el('div', { class: 'pa-row pa-form' }, [el('span', { class: 'pa-lab', text: 'Peso do lote (opcional)' }), weight, weightUnit]),
-    el('p', { class: 'pa-hint', text: 'Peso total que a receita rende — ajuda a cotar por kg numa venda de lote maior.' }),
+    field('Tempo total até a receita ficar pronta (min)', production),
+    field('Tempo de trabalho direto na receita (min)', active),
+    field('Tempo com o forno ligado na receita (min)', oven),
+    el('p', { class: 'pa-hint', text: 'O tempo total vai do início até a receita ficar pronta, incluindo a embalagem, e distribui os custos fixos. Trabalho direto é o tempo em que alguém prepara ou embala a receita; ele mostra a mão de obra. Forno ligado calcula o gás. Esses períodos podem acontecer ao mesmo tempo: não some os três campos. A mão de obra aparece para análise e não é cobrada novamente se salários já estão nos custos fixos.' }),
+    el('div', { class: 'pa-row pa-form' }, [el('span', { class: 'pa-lab', text: 'Peso total da receita (opcional)' }), weight, weightUnit]),
+    el('p', { class: 'pa-hint', text: 'Peso total que a receita rende — ajuda a cotar por kg quando vender uma quantidade maior.' }),
     field('Observação (modo de preparo)', notes),
     field('Etiquetas (opcional)', tags.el),
     el('h3', { class: 'pa-h3', text: 'Ingredientes e insumos' }),
@@ -2029,7 +2030,10 @@ function recipeProfitabilityCard(store, recipe, linkedProduct = null) {
         line('Rendimento', `${fmtNum(p.yieldQty)} ${recipe.yieldUnit}`),
         line('Ingredientes', brl(p.breakdown.ingredients * p.yieldQty)),
         line('Gás', brl(p.breakdown.gas * p.yieldQty)),
-        line('Custos fixos proporcionais', brl(p.breakdown.fixed * p.yieldQty)),
+        line('Custo fixo por receita', brl(p.breakdown.fixed * p.yieldQty)),
+        line('Custo fixo por unidade vendida', brl(p.breakdown.fixed * p.linkedQty)),
+        line('Mão de obra por receita (indicador)', brl(p.breakdown.labor * p.yieldQty)),
+        line('Mão de obra por unidade vendida (indicador)', brl(p.breakdown.labor * p.linkedQty)),
         line('Embalagens', brl((p.breakdown.packaging || 0) * p.yieldQty + (Number(recipe.packagingCost) || 0) * p.productUnits)),
         line('Custo total da receita', brl(p.totalCost)),
         line('Custo por produto', brl(p.unitCost)),
@@ -2047,7 +2051,7 @@ function recipeProfitabilityCard(store, recipe, linkedProduct = null) {
           line('Margem no preço praticado', pctStr(practicedProfit / practiced), practicedProfit >= 0 ? 'pa-positive' : 'pa-bad'),
         ] : []),
       ]),
-      el('span', { class: 'pa-muted', text: `Valores recalculados conforme a margem e os percentuais digitados. Taxa, comissão e imposto (${pctStr(p.salesRate)}) já descontados do lucro. Mão de obra direta é apenas indicador, pois salários estão nos custos fixos.` }),
+      el('span', { class: 'pa-muted', text: `Os custos fixos por receita e por unidade mostram o mesmo gasto em duas escalas; não são somados entre si. A mão de obra também aparece em duas escalas, só para análise: salários já entram nos custos fixos. Taxa, comissão e imposto (${pctStr(p.salesRate)}) já são considerados no lucro.` }),
     ]);
   } catch (e) { return el('p', { class: 'pa-hint', text: `Confira os custos para ver o resultado: ${friendlyError(e)}` }); }
 }
