@@ -712,7 +712,7 @@ describe('paiol UI smoke', () => {
     await page.close();
   });
 
-  test('Lote 1: search filters the insumos list', async () => {
+  test('Cadastro: insumos filter by name and status, and sort alphabetically', async () => {
     const page = await context.newPage();
     await seedBusiness(page); // Farinha exists
     await goto(page, 'Insumos');
@@ -727,6 +727,17 @@ describe('paiol UI smoke', () => {
       const li = [...document.querySelectorAll('.pa-row-item')].find((x) => /Farinha/.test(x.textContent));
       return li && li.style.display !== 'none';
     });
+    await page.fill('[data-testid="ins-search"]', '');
+    await addInsumo(page, 'Açúcar', 'kg', 8);
+    assert.deepEqual(await page.locator('.pa-row-item strong').allTextContents(), ['Açúcar', 'Farinha']);
+    await page.selectOption('[data-testid="ins-filter-order"]', 'za');
+    assert.deepEqual(await page.locator('.pa-row-item strong').allTextContents(), ['Farinha', 'Açúcar']);
+    await page.locator('.pa-row-item', { hasText: 'Farinha' }).click();
+    await page.getByRole('button', { name: 'Inativar insumo' }).click();
+    await page.selectOption('[data-testid="ins-filter-status"]', 'inativo');
+    assert.deepEqual(await page.locator('.pa-row-item:visible strong').allTextContents(), ['Farinha']);
+    await page.selectOption('[data-testid="ins-filter-status"]', 'ativo');
+    assert.deepEqual(await page.locator('.pa-row-item:visible strong').allTextContents(), ['Açúcar']);
     await page.close();
   });
 

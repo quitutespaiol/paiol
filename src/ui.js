@@ -284,6 +284,52 @@ function searchInput(placeholder, container, testid) {
   return inp;
 }
 
+// Shared controls for the six Cadastro lists. Filtering and sorting act on the
+// current DOM so typing does not rebuild the panel or interrupt a draft.
+function cadastroList(rows, key, placeholder, statusOf) {
+  const list = el('ul', { class: 'pa-list pa-rows' }, rows.map((row) => {
+    const node = row.node;
+    node.dataset.name = row.name;
+    node.dataset.status = statusOf(row.record) ? 'inativo' : 'ativo';
+    return node;
+  }));
+  const name = el('input', { class: 'pa-input pa-search', type: 'search', placeholder, 'data-testid': `${key}-search` });
+  const status = el('select', { class: 'pa-input pa-cadastro-filter', 'data-testid': `${key}-filter-status` }, [
+    el('option', { value: 'todos', text: 'Todos' }),
+    el('option', { value: 'ativo', text: 'Ativos' }),
+    el('option', { value: 'inativo', text: 'Inativos' }),
+  ]);
+  const order = el('select', { class: 'pa-input pa-cadastro-filter', 'data-testid': `${key}-filter-order` }, [
+    el('option', { value: 'az', text: 'Nome: A–Z' }),
+    el('option', { value: 'za', text: 'Nome: Z–A' }),
+  ]);
+  for (const control of [name, status, order]) {
+    if (searchRestoreValues?.has(control.dataset.testid)) control.value = searchRestoreValues.get(control.dataset.testid);
+  }
+  const empty = el('p', { class: 'pa-empty pa-sm', text: 'Nenhum cadastro corresponde aos filtros.' });
+  const apply = () => {
+    const q = norm(name.value);
+    const sorted = [...list.children].sort((a, b) => {
+      const comparison = a.dataset.name.localeCompare(b.dataset.name, 'pt-BR', { sensitivity: 'base' });
+      return order.value === 'za' ? -comparison : comparison;
+    });
+    list.replaceChildren(...sorted);
+    let visible = 0;
+    for (const child of sorted) {
+      const matches = (!q || norm(child.getAttribute('data-search') || child.dataset.name).includes(q))
+        && (status.value === 'todos' || child.dataset.status === status.value);
+      child.style.display = matches ? '' : 'none';
+      if (matches) visible++;
+    }
+    empty.style.display = visible ? 'none' : '';
+  };
+  name.addEventListener('input', apply);
+  status.addEventListener('change', apply);
+  order.addEventListener('change', apply);
+  apply();
+  return el('div', {}, [el('div', { class: 'pa-filtergrid' }, [field('Nome', name), field('Situação', status), field('Ordenar', order)]), list, empty]);
+}
+
 // ── Shell ───────────────────────────────────────────────────────────────────────
 
 /**
@@ -291,7 +337,7 @@ function searchInput(placeholder, container, testid) {
  * @param {{ store: import('./store.js').PaiolStore, view: { tab: string, busy: boolean, status: ?string, linked: boolean }, actions: object }} ctx
  */
 export function renderApp(root, ctx) {
-  searchRestoreValues = new Map([...root.querySelectorAll('input.pa-search[data-testid]')]
+  searchRestoreValues = new Map([...root.querySelectorAll('input.pa-search[data-testid], select.pa-cadastro-filter[data-testid]')]
     .map((input) => [input.dataset.testid, input.value]));
   const panels = {
     inicio: inicioPanel,
@@ -579,7 +625,7 @@ function inicioPanel(ctx) {
   };
   const notifications = store.state.notifications.filter((item) => item.date === today && !item.done).sort((a, b) => norm(a.title).localeCompare(norm(b.title)));
   const birthdays = birthdaysToday(store, today);
-  const lowStock = inventorySummary(store).filter((row) => row.low && !row.ingredient.shoppingHidden);
+  const lowStock = inventorySummary(store).filter((row) => row.low && !row.ingredient.inactive && !row.ingredient.shoppingHidden);
   const manualShopping = store.state.shoppingItems.filter((item) => !item.done);
   const hasDailyNotices = notifications.length || birthdays.length || lowStock.length || manualShopping.length;
 
@@ -660,8 +706,8 @@ function inicioPanel(ctx) {
 
 function insumosPanel(ctx) {
   const { store } = ctx;
-  const semPreco = store.state.ingredients.filter((i) => store.currentPrice(i.id) == null).length;
-  const list = el('ul', { class: 'pa-list pa-rows' }, store.state.ingredients.slice().sort(compareNamed).map((ing) => insumoRow(ctx, ing)));
+  const semPreco = store.state.ingredients.filter((i) => !i.inactive && store.currentPrice(i.id) == null).length;
+  const rows = store.state.ingredients.map((ing) => ({ record: ing, name: ing.name, node: insumoRow(ctx, ing) }));
   return el('section', { class: 'pa-card' }, [
     el('div', { class: 'pa-cardhead' }, [
       el('h2', { class: 'pa-grow', text: 'Insumos' }),
@@ -671,7 +717,7 @@ function insumosPanel(ctx) {
       [el('strong', { text: `${semPreco} insumo(s) sem preço` }), ' — produtos que os usam ficam sem preço.']),
     store.state.ingredients.length === 0
       ? el('p', { class: 'pa-empty', text: 'Nenhum insumo. Toque em “+ Novo” para começar.' })
-      : el('div', {}, [el('p', { class: 'pa-hint pa-tap', text: 'Toque em um item para editar.' }), searchInput('Buscar insumo…', list, 'ins-search'), list]),
+      : el('div', {}, [el('p', { class: 'pa-hint pa-tap', text: 'Toque em um insumo para editar ou inativar.' }), cadastroList(rows, 'ins', 'Buscar insumo…', (ing) => !!ing.inactive)]),
   ]);
 }
 
@@ -681,9 +727,9 @@ function insumoRow(ctx, ing) {
   const price = store.currentPrice(ing.id);
   const lastAt = store.lastPriceAt(ing.id);
   const inventory = ingredientInventory(store, ing.id);
-  return el('li', { class: 'pa-row-item', 'data-search': `${ing.name} ${ing.lastSupplier || ''} ${(ing.tags || []).join(' ')}`, onclick: () => ctx.actions.openModal({ kind: 'insumo-edit', id: ing.id }) }, [
+  return el('li', { class: 'pa-row-item' + (ing.inactive ? ' pa-reversed' : ''), 'data-search': `${ing.name} ${ing.lastSupplier || ''} ${(ing.tags || []).join(' ')}`, onclick: () => ctx.actions.openModal({ kind: 'insumo-edit', id: ing.id }) }, [
     el('div', { class: 'pa-grow' }, [
-      el('div', {}, el('strong', { text: ing.name })),
+      el('div', { class: 'pa-enc-title' }, [el('strong', { text: ing.name }), ing.inactive && el('span', { class: 'pa-badge', text: 'inativo' })].filter(Boolean)),
       price != null
         ? el('span', { class: 'pa-muted', text: `${ing.stockUnit} · ${brl(price)}/${ing.stockUnit}${lastAt ? ` · ${fmtDate(lastAt)}` : ''}${ing.lastSupplier ? ` · ${ing.lastSupplier}` : ''}` })
         : el('span', {}, [el('span', { class: 'pa-muted', text: `${ing.stockUnit} · ` }), el('span', { class: 'pa-badge pa-bad', text: 'sem preço' })]),
@@ -765,7 +811,10 @@ function insumoSheet(ctx, ing) {
     rows,
     onSave: save,
     saveTestid: 'ins-save',
-    danger: ing ? { label: '🗑 Excluir insumo', testid: 'ins-delete', onClick: () => confirmRemove(ctx, `o insumo "${ing.name}"`, (s) => s.removeIngredient(ing.id)) } : null,
+    danger: ing ? [
+      { label: ing.inactive ? 'Reativar insumo' : 'Inativar insumo', className: 'pa-soft-danger', onClick: () => ctx.actions.mutate((s) => s.upsertIngredient({ ...ing, inactive: !ing.inactive })) },
+      { label: '🗑 Excluir insumo', testid: 'ins-delete', onClick: () => confirmRemove(ctx, `o insumo "${ing.name}"`, (s) => s.removeIngredient(ing.id)) },
+    ] : null,
   });
 }
 
@@ -773,7 +822,7 @@ function insumoSheet(ctx, ing) {
 
 function receitasPanel(ctx) {
   const { store } = ctx;
-  const list = el('ul', { class: 'pa-list pa-rows' }, store.state.recipes.map((r) => receitaRow(ctx, r)));
+  const rows = store.state.recipes.map((recipe) => ({ record: recipe, name: recipe.name, node: receitaRow(ctx, recipe) }));
   return el('section', { class: 'pa-card' }, [
     el('div', { class: 'pa-cardhead' }, [
       el('h2', { class: 'pa-grow', text: 'Receitas' }),
@@ -781,7 +830,7 @@ function receitasPanel(ctx) {
     ]),
     store.state.recipes.length === 0
       ? el('p', { class: 'pa-empty', text: 'Nenhuma receita. Toque em “+ Novo” para começar.' })
-      : el('div', {}, [el('p', { class: 'pa-hint pa-tap', text: 'Toque em uma receita para editar o rendimento, os tempos e os itens.' }), searchInput('Buscar receita…', list, 'rec-search'), list]),
+      : el('div', {}, [el('p', { class: 'pa-hint pa-tap', text: 'Toque em uma receita para editar, inativar ou reativar.' }), cadastroList(rows, 'rec', 'Buscar receita…', (recipe) => !!recipe.inactive)]),
   ]);
 }
 
@@ -801,9 +850,9 @@ function receitaRow(ctx, recipe) {
   ].filter(Boolean).join(' · ');
   const semPreco = unpricedInRecipe(store, recipe.id).length > 0;
   const linked = linkedProductForRecipe(store, recipe.id);
-  return el('li', { class: 'pa-row-item', 'data-search': `${recipe.name} ${(recipe.tags || []).join(' ')}`, onclick: () => ctx.actions.openModal({ kind: 'receita-edit', id: recipe.id }) }, [
+  return el('li', { class: 'pa-row-item' + (recipe.inactive ? ' pa-reversed' : ''), 'data-search': `${recipe.name} ${(recipe.tags || []).join(' ')}`, onclick: () => ctx.actions.openModal({ kind: 'receita-edit', id: recipe.id }) }, [
     el('div', { class: 'pa-grow' }, [
-      el('div', {}, el('strong', { text: recipe.name })),
+      el('div', { class: 'pa-enc-title' }, [el('strong', { text: recipe.name }), recipe.inactive && el('span', { class: 'pa-badge', text: 'inativa' })].filter(Boolean)),
       el('div', { class: 'pa-muted', text: `Rendimento: ${recipe.yieldNominal} ${recipe.yieldUnit} por receita` }),
       el('div', { class: 'pa-muted', text: `Tempo: ${times}` }),
       el('div', { class: 'pa-muted', text: `Composição: ${composition}` }),
@@ -855,8 +904,8 @@ function receitaSheet(ctx, recipe) {
   salesTax.placeholder = '0 = sem imposto percentual';
   // Component editor (insumos + other recipes, never itself).
   const options = [
-    ...store.state.ingredients.slice().sort(compareNamed).map((i) => ({ kind: 'ingredient', id: i.id, label: `Insumo: ${i.name}`, unit: i.stockUnit })),
-    ...store.state.recipes.filter((r) => !recipe || r.id !== recipe.id).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' })).map((r) => ({ kind: 'recipe', id: r.id, label: `Receita: ${r.name}`, unit: r.yieldUnit })),
+    ...store.state.ingredients.filter((i) => !i.inactive).sort(compareNamed).map((i) => ({ kind: 'ingredient', id: i.id, label: `Insumo: ${i.name}`, unit: i.stockUnit })),
+    ...store.state.recipes.filter((r) => !r.inactive && (!recipe || r.id !== recipe.id)).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' })).map((r) => ({ kind: 'recipe', id: r.id, label: `Receita: ${r.name}`, unit: r.yieldUnit })),
   ];
   const refSel = el('select', { class: 'pa-input', 'data-testid': 'rec-compref' }, options.map((o, i) => el('option', { value: String(i), text: o.label })));
   const qty = el('input', { class: 'pa-input pa-narrow', 'data-testid': 'rec-compqty', type: 'text', inputmode: 'decimal', placeholder: 'qtd' });
@@ -1020,7 +1069,10 @@ function receitaSheet(ctx, recipe) {
     rows,
     onSave: () => save(),
     saveTestid: 'rec-save',
-    danger: recipe ? { label: '🗑 Excluir receita', testid: 'rec-delete', onClick: () => confirmRemove(ctx, `a receita "${recipe.name}"`, (s) => s.removeRecipe(recipe.id)) } : null,
+    danger: recipe ? [
+      { label: recipe.inactive ? 'Reativar receita' : 'Inativar receita', className: 'pa-soft-danger', onClick: () => ctx.actions.mutate((s) => s.upsertRecipe({ ...recipe, inactive: !recipe.inactive })) },
+      { label: '🗑 Excluir receita', testid: 'rec-delete', onClick: () => confirmRemove(ctx, `a receita "${recipe.name}"`, (s) => s.removeRecipe(recipe.id)) },
+    ] : null,
   });
 }
 
@@ -1050,7 +1102,7 @@ function unpricedInRecipe(store, recipeId, seen = new Set()) {
 
 function produtosPanel(ctx) {
   const { store } = ctx;
-  const list = el('ul', { class: 'pa-list pa-rows' }, store.state.products.map((p) => produtoRow(ctx, p)));
+  const rows = store.state.products.map((product) => ({ record: product, name: product.name, node: produtoRow(ctx, product) }));
   return el('section', { class: 'pa-card' }, [
     el('div', { class: 'pa-cardhead' }, [
       el('h2', { class: 'pa-grow', text: 'Produtos' }),
@@ -1059,7 +1111,7 @@ function produtosPanel(ctx) {
     el('p', { class: 'pa-hint', text: 'Mantenha aqui todo o seu catálogo. Cadastre cestas e kits como embalagens; escolha os produtos internos em cada pedido. Somente produtos ativos aparecem em novas vendas, encomendas e comandas.' }),
     store.state.products.length === 0
       ? el('p', { class: 'pa-empty', text: 'Nenhum produto ainda.' })
-      : el('div', {}, [el('p', { class: 'pa-hint pa-tap', text: 'Toque em um produto para editar nome, unidade/peso e valor de venda.' }), searchInput('Buscar produto…', list, 'prod-search'), list]),
+      : el('div', {}, [el('p', { class: 'pa-hint pa-tap', text: 'Toque em um produto para editar nome, unidade/peso e valor de venda.' }), cadastroList(rows, 'prod', 'Buscar produto…', (product) => !productIsActive(product))]),
   ]);
 }
 
@@ -1103,7 +1155,7 @@ function produtoSheet(ctx, product) {
   const packagingItems = product ? (product.components || []).filter((c) => c.kind === 'ingredient').map((c) => ({ id: c.id, qty: Number(c.qty) || 0 })) : [];
   const packagingBox = el('div', { class: 'pa-detail-card' });
   const packagingList = el('ul', { class: 'pa-list pa-tight' });
-  const packagingIngredient = el('select', { class: 'pa-input', 'data-testid': 'prod-bundle-insumo' }, store.state.ingredients.slice().sort(compareNamed).map((i) => el('option', { value: i.id, text: `${i.name} (${i.stockUnit})` })));
+  const packagingIngredient = el('select', { class: 'pa-input', 'data-testid': 'prod-bundle-insumo' }, store.state.ingredients.filter((i) => !i.inactive).sort(compareNamed).map((i) => el('option', { value: i.id, text: `${i.name} (${i.stockUnit})` })));
   const packagingQty = el('input', { class: 'pa-input pa-narrow', 'data-testid': 'prod-bundle-insumo-qty', type: 'text', inputmode: 'decimal', placeholder: 'Qtd.' });
   const renderPackaging = () => packagingList.replaceChildren(...(packagingItems.length ? packagingItems.map((item, index) => {
     const ingredient = store.get('ingredients', item.id);
@@ -1179,9 +1231,7 @@ function unpricedInProduct(store, productId, seenP = new Set()) {
 
 function clientesPanel(ctx) {
   const { store } = ctx;
-  const list = el('ul', { class: 'pa-list pa-rows' }, store.state.clients
-    .slice().sort(compareNamed)
-    .map((c) => clienteRow(ctx, c)));
+  const rows = store.state.clients.map((client) => ({ record: client, name: client.name, node: clienteRow(ctx, client) }));
   return el('section', { class: 'pa-card' }, [
     el('div', { class: 'pa-cardhead' }, [
       el('h2', { class: 'pa-grow', text: 'Clientes' }),
@@ -1189,7 +1239,7 @@ function clientesPanel(ctx) {
     ]),
     store.state.clients.length === 0
       ? el('p', { class: 'pa-empty', text: 'Nenhum cliente. Toque em “+ Novo” para começar.' })
-      : el('div', {}, [el('p', { class: 'pa-hint pa-tap', text: 'Busque pelo nome, código ou etiqueta. Toque em um cliente para editar.' }), searchInput('Buscar por nome, código ou etiqueta…', list, 'cli-search'), list]),
+      : el('div', {}, [el('p', { class: 'pa-hint pa-tap', text: 'Busque pelo nome, código ou etiqueta. Toque em um cliente para editar.' }), cadastroList(rows, 'cli', 'Buscar por nome, código ou etiqueta…', (client) => !!client.inactive)]),
     store.state.encomendas.length > 0 && el('div', { class: 'pa-fichas' }, [
       el('h3', { class: 'pa-h3', text: 'Fichas para imprimir (3 por folha)' }),
       el('p', { class: 'pa-hint', text: 'Gera o PDF com as vendas de cada cliente — escolha quais incluir, imprima e arquive.' }),
@@ -1307,15 +1357,15 @@ function clienteSheet(ctx, cli) {
 // ── Preços (the payoff) ─────────────────────────────────────────────────────────
 
 function funcionariosPanel(ctx) {
-  const rows = ctx.store.state.employees.slice().sort((a, b) => norm(a.name).localeCompare(norm(b.name))).map((employee) => el('li', {
-    class: `pa-row-item${employee.inactive ? ' pa-reversed' : ''}`, onclick: () => ctx.actions.openModal({ kind: 'employee-edit', id: employee.id }),
+  const rows = ctx.store.state.employees.map((employee) => ({ record: employee, name: employee.name, node: el('li', {
+    class: `pa-row-item${employee.inactive ? ' pa-reversed' : ''}`, 'data-search': `${employee.name} ${employee.role || ''}`, onclick: () => ctx.actions.openModal({ kind: 'employee-edit', id: employee.id }),
   }, [
     el('div', { class: 'pa-grow' }, [el('strong', { text: employee.name }), el('span', { class: 'pa-muted', text: [employee.role, employee.phone, employee.birthday && `aniversário ${fmtDate(`${employee.birthday}T12:00:00`)}`].filter(Boolean).join(' · ') })]),
     employee.inactive && el('span', { class: 'pa-badge', text: 'inativo' }), el('span', { class: 'pa-chev', text: '›' }),
-  ].filter(Boolean)));
+  ].filter(Boolean)) }));
   return el('section', { class: 'pa-card' }, [
     el('div', { class: 'pa-cardhead' }, [el('h2', { class: 'pa-grow', text: 'Funcionários' }), el('button', { class: 'pa-btn pa-primary pa-sm', 'data-testid': 'employee-new', onclick: () => ctx.actions.openModal({ kind: 'employee-add' }) }, '+ Novo')]),
-    rows.length ? el('ul', { class: 'pa-list pa-rows' }, rows) : el('p', { class: 'pa-empty', text: 'Nenhum funcionário cadastrado.' }),
+    rows.length ? cadastroList(rows, 'employee', 'Buscar funcionário…', (employee) => !!employee.inactive) : el('p', { class: 'pa-empty', text: 'Nenhum funcionário cadastrado.' }),
   ]);
 }
 
@@ -4076,19 +4126,19 @@ function financeChartPanel(ctx) {
 }
 
 function fornecedoresPanel(ctx) {
-  const suppliers = ctx.store.state.suppliers.filter((supplier) => !supplier.archived)
-    .slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const suppliers = ctx.store.state.suppliers;
+  const rows = suppliers.map((supplier) => ({ record: supplier, name: supplier.name, node: el('li', { class: 'pa-list-item' + (supplier.archived ? ' pa-reversed' : ''), 'data-search': supplier.name }, [el('strong', { class: 'pa-grow', text: supplier.name }), supplier.archived && el('span', { class: 'pa-badge', text: 'inativo' }), el('button', { class: 'pa-btn pa-ghost pa-sm', onclick: () => ctx.actions.openModal({ kind: 'finance-suppliers', supplierId: supplier.id }) }, 'Editar')].filter(Boolean)) }));
   return el('section', { class: 'pa-card' }, [
     el('div', { class: 'pa-cardhead' }, [el('h2', { class: 'pa-grow', text: 'Fornecedores' }), el('button', { class: 'pa-btn pa-primary pa-sm', onclick: () => ctx.actions.openModal({ kind: 'finance-suppliers' }) }, '+ Cadastrar ou editar')]),
-    suppliers.length ? el('ul', { class: 'pa-list pa-tight' }, suppliers.map((supplier) => el('li', { class: 'pa-list-item' }, [el('strong', { class: 'pa-grow', text: supplier.name }), el('button', { class: 'pa-btn pa-ghost pa-sm', onclick: () => ctx.actions.openModal({ kind: 'finance-suppliers' }) }, 'Editar')]))) : el('p', { class: 'pa-empty', text: 'Nenhum fornecedor cadastrado.' }),
+    suppliers.length ? cadastroList(rows, 'supplier', 'Buscar fornecedor…', (supplier) => !!supplier.archived) : el('p', { class: 'pa-empty', text: 'Nenhum fornecedor cadastrado.' }),
   ]);
 }
 
-MODALS['finance-suppliers'] = (ctx) => financeSuppliersSheet(ctx);
-function financeSuppliersSheet(ctx) {
+MODALS['finance-suppliers'] = (ctx, modal) => financeSuppliersSheet(ctx, modal);
+function financeSuppliersSheet(ctx, modal = {}) {
   const name = el('input', { class: 'pa-input', type: 'text', placeholder: 'Nome do fornecedor', 'data-testid': 'supplier-name' });
   const birthday = el('input', { class: 'pa-input', type: 'date', 'data-testid': 'supplier-birthday' });
-  const rows = ctx.store.state.suppliers.map((supplier) => {
+  const rows = ctx.store.state.suppliers.filter((supplier) => !modal.supplierId || supplier.id === modal.supplierId).slice().sort(compareNamed).map((supplier) => {
     const editName = el('input', { class: 'pa-input', type: 'text', value: supplier.name });
     const editBirthday = el('input', { class: 'pa-input', type: 'date', value: supplier.birthday || '' });
     return el('section', { class: `pa-detail-card${supplier.archived ? ' pa-reversed' : ''}` }, [
@@ -5584,7 +5634,7 @@ function notificationSheet(ctx, notice = null) {
 }
 
 function shoppingSettingsCard(ctx) {
-  const automatic = inventorySummary(ctx.store).filter((row) => row.low && !row.ingredient.shoppingHidden);
+  const automatic = inventorySummary(ctx.store).filter((row) => row.low && !row.ingredient.inactive && !row.ingredient.shoppingHidden);
   const manual = ctx.store.state.shoppingItems.filter((item) => !item.done).slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
   const name = el('input', { class: 'pa-input pa-grow', type: 'text', placeholder: 'Ex.: Papel manteiga', 'data-testid': 'shopping-name' });
   const qty = el('input', { class: 'pa-input pa-narrow', type: 'text', inputmode: 'decimal', placeholder: 'Qtd.' });

@@ -36,6 +36,7 @@
  * @property {string[]}     [tags]         // etiquetas (ex.: "revenda", "festa") — busca/filtro
  * @property {number}       [stockQty]     // saldo inicial/base na unidade de estoque
  * @property {number}       [minStockQty]  // nível que aciona a lista de compras
+ * @property {boolean}      [inactive]     // não aparece em novas receitas; histórico preservado
  * @property {boolean}      [shoppingHidden] // dispensa temporariamente o aviso automático
  */
 
@@ -68,6 +69,7 @@
  * @property {number}    [paymentFeePct] // payment fee override; blank uses Config
  * @property {number}    [commissionPct] // sales commission override; blank uses Config
  * @property {number}    [salesTaxPct] // percentage tax on sales; MEI DAS excluded
+ * @property {boolean}   [inactive]    // não aparece em novas sub-receitas; histórico preservado
  */
 
 /**
